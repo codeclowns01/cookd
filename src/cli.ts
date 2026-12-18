@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 import 'dotenv/config';
 import { Command } from 'commander';
-import { readFileSync } from 'fs';
-import { fileURLToPath } from 'url';
-import { dirname, join } from 'path';
+import { COOKD_VERSION } from './version.js';
 
 const [nodeMajor] = process.versions.node.split('.').map(Number);
 if (nodeMajor < 20) {
@@ -29,22 +27,19 @@ if (proxyUrl) {
   }
 }
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8')) as { version: string };
-
 const program = new Command();
 
 program
   .name('cookd')
   .description('the antisocial network — field reporter CLI')
-  .version(pkg.version, '-v, --version');
+  .version(COOKD_VERSION, '-v, --version');
 
 program
   .command('init')
   .description('link this machine to your cookd account')
   .action(async () => {
     const { runInit } = await import('./commands/init.js');
-    await runInit(pkg.version);
+    await runInit(COOKD_VERSION);
   });
 
 program
