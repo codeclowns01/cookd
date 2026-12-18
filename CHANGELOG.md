@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Auto-sync never ran from the installed binary.** The v0.2.0 binary crashed on startup for every command: a missing `react-devtools-core`, then a `package.json` that does not exist inside a compiled binary. Behind those, `better-sqlite3` could not load, which `sync` would have swallowed silently. CI now runs the compiled binary instead of only checking that it exists
 - **Account lockout: an already-linked laptop now always prints a press code.** The press code is cookd's only credential, so the previous "already linked, nothing to do" shortcut (ADR-011) withheld the sole way back into an account — users were locked out of the app while their laptop kept syncing happily. Superseded by ADR-012
 - `cookd init` no longer reports `synced.` for a push the server rejected, or after making no network call at all. `runSyncOnce` now returns *why* it did what it did instead of one boolean meaning four different things
 - Re-linking no longer wipes the local sync watermarks, which had made every recovery re-push the entire lifetime history
