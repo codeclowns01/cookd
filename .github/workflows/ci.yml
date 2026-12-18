@@ -89,7 +89,7 @@ jobs:
         run: npm run build
 
       - name: compile binary
-        run: bun build ./dist/cli.js --compile --target=${{ matrix.bun-target }} --outfile=cookd-${{ matrix.target }} --external react-devtools-core
+        run: bun build ./dist/cli.js --compile --target=${{ matrix.bun-target }} --outfile=cookd-${{ matrix.target }}
 
       # The installer resolves an EXACT asset name per platform
       # (hooks/platform.ts TARGETS) and then checksum-verifies it. A compile that
@@ -106,3 +106,12 @@ jobs:
             exit 1
           fi
           echo "ok: $expected ($(wc -c < "$expected") bytes)"
+
+      - name: smoke test the binary
+        # The other two targets are cross-compiled and may not run on this runner.
+        if: contains(fromJSON('["linux-x64", "darwin-arm64", "windows-x64"]'), matrix.target)
+        shell: bash
+        run: |
+          bin="cookd-${{ matrix.target }}"
+          [ "${{ matrix.target }}" = "windows-x64" ] && bin="$bin.exe"
+          bash scripts/smoke-binary.sh "$bin"
