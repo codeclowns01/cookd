@@ -194,13 +194,45 @@ export function deduplicateEvents(events: UsageEvent[]): UsageEvent[] {
   return [...byMessageId.values(), ...noId];
 }
 
-async function parseJsonlOnce(
-  filePath: string,
-  statsDate?: string,
-): Promise<{ events: UsageEvent[]; sessionStats: SessionStats }> {
+export function emptyStats(): SessionStats {
+  return { prompts: 0, yoloPrompts: 0, toolCounts: {}, toolErrors: 0 };
+}
+
+/** Add `from` into `into`, in place. */
+export function addStats(into: SessionStats, from: SessionStats): void {
+  into.prompts += from.prompts;
+  into.yoloPrompts += from.yoloPrompts;
+  into.toolErrors += from.toolErrors;
+  for (const [tool, count] of Object.entries(from.toolCounts)) {
+    into.toolCounts[tool] = (into.toolCounts[tool] ?? 0) + count;
+  }
+}
+
+export interface ParsedTranscript {
+  events: UsageEvent[];
+  /** Keyed by local date (YYYY-MM-DD); entries without a timestamp are under ''. */
+  statsByDay: Record<string, SessionStats>;
+  /** False when a result depends on when it was parsed (an event with no usable
+   *  timestamp is stamped "now"), so it must not be reused by a later run. */
+  stable: boolean;
+}
+
+function isStable(entry: RawEntry, event: UsageEvent): boolean {
+  return Boolean(entry.timestamp)
+    && !Number.isNaN(event.ts.getTime())
+    && !(event.limitResetAt && Number.isNaN(event.limitResetAt.getTime()));
+}
+
+async function parseTranscriptOnce(filePath: string): Promise<ParsedTranscript> {
   const events: UsageEvent[] = [];
-  const sessionStats: SessionStats = { prompts: 0, yoloPrompts: 0, toolCounts: {}, toolErrors: 0 };
+  const statsByDay: Record<string, SessionStats> = {};
+  let stable = true;
   let inYolo = false;
+
+  const statsFor = (entry: RawEntry): SessionStats => {
+    const day = entry.timestamp ? new Date(entry.timestamp).toLocaleDateString('en-CA') : '';
+    return (statsByDay[day] ??= emptyStats());
+  };
 
   const rl = createInterface({
     input: createReadStream(filePath, { encoding: 'utf8' }),
@@ -215,16 +247,15 @@ async function parseJsonlOnce(
     try { entry = JSON.parse(trimmed) as RawEntry; } catch { continue; }
 
     const event = parseEntry(entry);
-    if (event) events.push(event);
-
-    const entryDate = entry.timestamp
-      ? new Date(entry.timestamp).toLocaleDateString('en-CA')
-      : null;
-    const countEntry = !statsDate || entryDate === statsDate;
+    if (event) {
+      events.push(event);
+      if (!isStable(entry, event)) stable = false;
+    }
 
     if (entry.type === 'permission-mode') {
       inYolo = entry.permissionMode === 'bypassPermissions';
-    } else if (entry.type === 'user' && countEntry) {
+    } else if (entry.type === 'user') {
+      const sessionStats = statsFor(entry);
       const content = entry.message?.content;
       if (typeof content === 'string' && content.trim().length > 0) {
         sessionStats.prompts++;
@@ -239,7 +270,8 @@ async function parseJsonlOnce(
           }
         }
       }
-    } else if (entry.type === 'assistant' && countEntry) {
+    } else if (entry.type === 'assistant') {
+      const sessionStats = statsFor(entry);
       const content = entry.message?.content;
       if (Array.isArray(content)) {
         for (const item of content as unknown[]) {
@@ -254,19 +286,16 @@ async function parseJsonlOnce(
     }
   }
 
-  return { events, sessionStats };
+  return { events, statsByDay, stable };
 }
 
-export async function parseJsonl(
-  filePath: string,
-  statsDate?: string,
-): Promise<{ events: UsageEvent[]; sessionStats: SessionStats }> {
+export async function parseTranscript(filePath: string): Promise<ParsedTranscript> {
   const maxAttempts = process.platform === 'win32' ? 3 : 1;
   let lastError: unknown;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     if (attempt > 0) await new Promise<void>(r => setTimeout(r, 200 * attempt));
     try {
-      return await parseJsonlOnce(filePath, statsDate);
+      return await parseTranscriptOnce(filePath);
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
       if (code === 'EIO' || code === 'EBUSY' || code === 'EPERM') {
@@ -276,5 +305,18 @@ export async function parseJsonl(
       throw e;
     }
   }
-  throw lastError ?? new Error('parseJsonl: failed after retries');
+  throw lastError ?? new Error('parseTranscript: failed after retries');
+}
+
+/** One file's events, with stats for `statsDate` only, or for every day if omitted. */
+export async function parseJsonl(
+  filePath: string,
+  statsDate?: string,
+): Promise<{ events: UsageEvent[]; sessionStats: SessionStats }> {
+  const { events, statsByDay } = await parseTranscript(filePath);
+  const sessionStats = emptyStats();
+  for (const [day, stats] of Object.entries(statsByDay)) {
+    if (!statsDate || day === statsDate) addStats(sessionStats, stats);
+  }
+  return { events, sessionStats };
 }

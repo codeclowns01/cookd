@@ -2,7 +2,8 @@ import { basename } from 'path';
 import chokidar from 'chokidar';
 import type { AgentAdapter, UsageEvent } from '../types.js';
 import { claudeProjectsRoot, discoverProjectDirs, jsonlFilesIn, exists } from './paths.js';
-import { parseJsonl, deduplicateEvents, type SessionStats } from './transcript.js';
+import { addStats, deduplicateEvents, emptyStats, type SessionStats } from './transcript.js';
+import { ScanCache } from './scan-cache.js';
 import { computeWeightedTokens } from './window.js';
 import { loadCalibration } from './calibration-store.js';
 
@@ -10,7 +11,7 @@ export class ClaudeCodeAdapter implements AgentAdapter {
   readonly name = 'claude-code';
   readonly displayName = 'Claude Code';
 
-  private _lastSessionStats: SessionStats = { prompts: 0, yoloPrompts: 0, toolCounts: {}, toolErrors: 0 };
+  private _lastSessionStats: SessionStats = emptyStats();
 
   async detect(): Promise<boolean> {
     return exists(claudeProjectsRoot());
@@ -20,32 +21,31 @@ export class ClaudeCodeAdapter implements AgentAdapter {
     const today = new Date().toLocaleDateString('en-CA');
     const dirs = await discoverProjectDirs();
     const allEvents: UsageEvent[] = [];
-    const agg: SessionStats = { prompts: 0, yoloPrompts: 0, toolCounts: {}, toolErrors: 0 };
+    const agg = emptyStats();
+    const cache = new ScanCache();
 
     for (const dir of dirs) {
       const projectName = basename(dir);
       const files = await jsonlFilesIn(dir);
       for (const { path: file, depth } of files) {
         const sessionId = basename(file, '.jsonl');
-        const { events, sessionStats } = await parseJsonl(file, today);
-        for (const e of events) {
-          e.sessionId ??= sessionId;
+        const parsed = await cache.read(file);
+        for (const cached of parsed.events) {
+          // Copied, so the labels below never leak into the saved cache.
+          const e: UsageEvent = { ...cached, sessionId: cached.sessionId ?? sessionId };
           e.projectName = projectName;
           // A transcript nested below the project directory is a subagent run.
           // Trust the entry's own isSidechain flag when it is set, and fall back
           // to file position otherwise — subagent transcripts do not reliably
           // carry the flag, and agentRuns/agentHeavyPct are derived from it.
           if (depth > 0) e.isSidechain = true;
+          allEvents.push(e);
         }
-        allEvents.push(...events);
-        agg.prompts += sessionStats.prompts;
-        agg.yoloPrompts += sessionStats.yoloPrompts;
-        agg.toolErrors += sessionStats.toolErrors;
-        for (const [tool, count] of Object.entries(sessionStats.toolCounts)) {
-          agg.toolCounts[tool] = (agg.toolCounts[tool] ?? 0) + count;
-        }
+        const todayStats = parsed.statsByDay[today];
+        if (todayStats) addStats(agg, todayStats);
       }
     }
+    cache.finish();
 
     this._lastSessionStats = agg;
     return deduplicateEvents(allEvents).sort((a, b) => a.ts.getTime() - b.ts.getTime());

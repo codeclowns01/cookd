@@ -137,7 +137,9 @@ Auto-sync is off until you explicitly consent during `init`. If you accept, the 
 
 **Downloads a helper binary to `~/.cookd/bin/`** — the one os/arch-matched prebuilt binary from the project's GitHub release, **verified against the release's `SHA256SUMS`** before it is written. The download is one-time (~50–90 MB); the hooks then call this pinned local binary directly, never `npx`, so no code is fetched or auto-updated on every session.
 
-`cookd sync` (invoked by the hooks) reads and transmits **only** the same structural stats listed above — never prompts, code, or files. `cookd uninstall` removes both the hooks and the binary. Claude Code does not gate hook installation, so this consent and its reversal are handled entirely by the companion, in the terminal, with the exact edit shown before it is made.
+`cookd sync` (invoked by the hooks) reads and transmits **only** the same structural stats listed above — never prompts, code, or files. `cookd uninstall` removes the hooks, the binary and the scan cache. Claude Code does not gate hook installation, so this consent and its reversal are handled entirely by the companion, in the terminal, with the exact edit shown before it is made.
+
+**Keeps a scan cache at `~/.cookd/scan-cache.json`** — so unchanged transcripts are not re-read on every sync. It holds token counts, model names, message ids, timestamps, tool names and local transcript paths, never prompts or responses. It stays on your machine and is never uploaded.
 
 ---
 
