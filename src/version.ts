@@ -8,4 +8,4 @@
  *
  * `test/version.test.ts` pins this against package.json so the two cannot drift.
  */
-export const COOKD_VERSION = '0.2.0';
+export const COOKD_VERSION = '0.3.0';

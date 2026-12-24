@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
 ### Fixed
 - **Syncs no longer re-read every transcript.** With a few GB of history the scan outlasted the hook's 30-second limit and was killed before it could push. Each file's parsed result is now remembered in `~/.cookd/scan-cache.json` and only changed files are read again (ADR-013). What gets sent is unchanged
 - **Auto-sync never ran from the installed binary.** The v0.2.0 binary crashed on startup for every command: a missing `react-devtools-core`, then a `package.json` that does not exist inside a compiled binary. Behind those, `better-sqlite3` could not load, which `sync` would have swallowed silently. CI now runs the compiled binary instead of only checking that it exists
@@ -19,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Revoked-credential warning: if the server no longer recognises this laptop, `init` explains that continuing starts a **new** account — losing handle, history, badges and streaks — and requires an explicit `y` before minting anything. Declining changes nothing
 - `cookd logout` — releases this machine by clearing local credentials, leaving the auto-sync hooks and your account alone
+
+## [0.2.0] - 2026-08-01
 
 ### Added
 - 15-minute usage buckets — the companion now ships the *shape* of usage (raw token components per 15-minute slot) instead of a single pre-computed number, so the 5-hour window can be derived at read time. Components are stored unweighted, which means the token weights can be re-tuned later and all history re-derives correctly
@@ -52,5 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AgentAdapter` interface — open contract for community-contributed agent support
 - Zero-config install — `npx @codeclowns/cookd init` works out of the box with no `.env` file required
 
-[Unreleased]: https://github.com/codeclowns01/cookd/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/codeclowns01/cookd/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/codeclowns01/cookd/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/codeclowns01/cookd/compare/v0.1.1...v0.2.0
 [0.1.0]: https://github.com/codeclowns01/cookd/releases/tag/v0.1.0
