@@ -6,13 +6,9 @@ on:
       - 'v*'
 
 jobs:
-  publish-npm:
-    name: publish to npm
+  check:
+    name: lint + test
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-
     steps:
       - uses: actions/checkout@v4
 
@@ -41,16 +37,10 @@ jobs:
       - name: test
         run: npm test
 
-      - name: build
-        run: npm run build
-
-      - name: publish
-        run: npm publish --provenance --access public
-
   compile-binaries:
     name: compile / ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
-    needs: publish-npm
+    needs: check
     strategy:
       matrix:
         include:
@@ -91,7 +81,16 @@ jobs:
         run: npm run build
 
       - name: compile binary
-        run: bun build ./dist/cli.js --compile --target=${{ matrix.bun-target }} --outfile=cookd-${{ matrix.target }} --external react-devtools-core
+        run: bun build ./dist/cli.js --compile --target=${{ matrix.bun-target }} --outfile=cookd-${{ matrix.target }}
+
+      - name: smoke test the binary
+        # The other two targets are cross-compiled and may not run on this runner.
+        if: contains(fromJSON('["linux-x64", "darwin-arm64", "windows-x64"]'), matrix.target)
+        shell: bash
+        run: |
+          bin="cookd-${{ matrix.target }}"
+          [ "${{ matrix.target }}" = "windows-x64" ] && bin="$bin.exe"
+          bash scripts/smoke-binary.sh "$bin"
 
       - name: upload binary
         uses: actions/upload-artifact@v4
@@ -128,3 +127,42 @@ jobs:
             binaries/cookd-*
             binaries/SHA256SUMS
           generate_release_notes: true
+
+  publish-npm:
+    name: publish to npm
+    # Last, so npm never offers a version whose binaries failed to build:
+    # `npm publish` cannot be taken back, and the installer downloads the
+    # binary matching the package version (v0.1.0 and v0.1.1 failed this way).
+    needs: create-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: setup node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          registry-url: 'https://registry.npmjs.org'
+          cache: npm
+      
+      # Trusted publishing (OIDC) needs npm >= 11.5.1; Node 20 bundles npm 10.
+      # Pinned to the 11 line rather than @latest: npm@latest is now 12, which
+      # requires node ^22.22.2 || ^24.15.0 || >=26.0.0 and so fails EBADENGINE
+      # here — a floating tag broke the v0.2.0 release once already. npm 11
+      # supports ^20.17.0 || >=22.9.0, so it tracks this job's node without
+      # coupling the release to whatever npm ships next.
+      - name: upgrade npm for trusted publishing
+        run: npm install -g npm@11
+
+      - name: install
+        run: npm ci
+
+      - name: build
+        run: npm run build
+
+      - name: publish
+        run: npm publish --provenance --access public
